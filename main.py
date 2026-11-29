@@ -289,4 +289,4 @@ png += seg(b"IEND", b"")
 dest = os.environ.get("MAKEFUN_OUTPUT_DIR", "/output")
 os.makedirs(dest, exist_ok=True)
 open(os.path.join(dest, "entry.png"), "wb").write(png)
-print("entry.png:", len(png), "bytes")
+print("entry.png:", len(png), "bytes")  # deterministic: two runs agree
