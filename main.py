@@ -141,7 +141,7 @@ def autofit(word, limit, start):
 # --- masthead ---------------------------------------------------------------
 bar(0, 0, EDGE_W, 118, (7, 11, 18))
 bar(0, 118, EDGE_W, 121, CRIMSON)
-label("WORLD DIGEST", 42, 18, WHITE, 7)
+label("WORLD DIGEST", 42, 18, WHITE, 7)  # headline brand, scale 7
 label("SATURDAY 28 NOVEMBER 2026", 44, 74, (151, 187, 233), 4)
 
 # --- the four lead stories --------------------------------------------------
@@ -191,7 +191,7 @@ for idx, (kick, hue, big, lines) in enumerate(LEADS):
     spots.append((idx, ox, oy))
 
 # --- story artwork zone starts this far into a card -------------------------
-ZTOP = 200
+ZTOP = 200  # art zone offset inside each card
 
 # card 0: gulf strike chart
 _, ox, oy = spots[0]
