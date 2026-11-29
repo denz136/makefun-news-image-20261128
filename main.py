@@ -126,7 +126,7 @@ def squeeze(s, limit, start):
 bar(0, 0, W, 118, (7, 11, 18))
 bar(0, 118, W, 121, CRIMSON)
 say("WORLD DIGEST", 42, 18, WHITE, 7)   # brand line, full masthead width
-say("SATURDAY 28 NOVEMBER 2026", 44, 74, (151, 187, 233), 4)
+say("SATURDAY 28 NOVEMBER 2026", 44, 74, (151, 187, 233), 4)  # dateline
 
 GX0, GY0, GW, GH, GXG, GYG = 36, 136, 464, 344, 24, 14
 STORIES = (
