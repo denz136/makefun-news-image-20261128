@@ -1,233 +1,312 @@
-#!/usr/bin/env python3
-"""One-image world news digest for Saturday 28 November 2026 -> /output/entry.png.
+# news digest raster, 28 november 2026 -- build 2, retyped clean
+"""Renders a 1024x1024 PNG digest of world news, Saturday 28 Nov 2026.
 
-Pure Python standard library (zlib PNG encoder).  MAKEFUN_OUTPUT_DIR=out python3 main.py
+Only the standard library is used (zlib for the image stream).
+Environment knob: MAKEFUN_OUTPUT_DIR (fallback /output).
 """
-import math, os, struct, zlib
+import math as m
+import os
+import struct
+import zlib
 
-W = H = 1024
-INKPAPER=(12,16,26); CARD=(22,30,45); RIM=(42,55,78); INK=(242,247,253); SOFT=(170,186,208)
-RED=(230,70,64); AMBER=(243,150,58); SKY=(70,144,236); GRASS=(74,190,126)
-GOLD=(240,206,90); ASH=(98,106,122); DEEP=(52,86,140)
+EDGE_W = 1024
+EDGE_H = 1024
 
-plane = bytearray()
-_blank = bytearray(INKPAPER) * W
-for _ in range(H): plane += _blank
-crop = None
+# palette
+NIGHT=(11,15,24); BOARD=(21,29,45); LINE=(41,54,77)
+WHITE=(243,248,254); GREY=(171,187,209)
+CRIMSON=(231,71,65); AMBER=(244,151,58); COBALT=(71,145,237); JADE=(75,191,127)
+SUN=(241,207,91); PEWTER=(99,107,123); NAVE=(53,87,141)
 
-def dot(x,y,c):
-    if 0<=x<W and 0<=y<H:
-        if crop and not (crop[0]<=x<crop[2] and crop[1]<=y<crop[3]): return
-        i=(y*W+x)*3; plane[i]=c[0]; plane[i+1]=c[1]; plane[i+2]=c[2]
+# the canvas lives as rows of RGB triples
+grid = bytearray()
+_seed = bytearray(NIGHT) * EDGE_W
+for _ in range(EDGE_H):
+    grid += _seed
 
-def slab(x0,y0,x1,y1,c):
-    x0=max(0,int(x0)); y0=max(0,int(y0)); x1=min(W,int(x1)); y1=min(H,int(y1))
-    if x1<=x0 or y1<=y0: return
-    run=bytearray(c)*(x1-x0)
-    for yy in range(y0,y1): plane[(yy*W+x0)*3:(yy*W+x0)*3+len(run)]=run
+clipbox = None  # optional (x0,y0,x1,y1) cropping window
 
-def stroke(x0,y0,x1,y1,c,w=2):
-    x0,y0,x1,y1=map(int,(x0,y0,x1,y1))
-    n=max(abs(x1-x0),abs(y1-y0)) or 1; h=w//2
-    for k in range(n+1):
-        xx=x0+(x1-x0)*k//n; yy=y0+(y1-y0)*k//n
-        for oy in range(-h,h+1):
-            for ox in range(-h,h+1): dot(xx+ox,yy+oy,c)
+def paint(x, y, c):
+    """set one pixel, honouring the crop window"""
+    if not (0 <= x < EDGE_W and 0 <= y < EDGE_H):
+        return
+    if clipbox is not None:
+        a, b, cc, d = clipbox
+        if not (a <= x < cc and b <= y < d):
+            return
+    off = (y * EDGE_W + x) * 3
+    grid[off] = c[0]; grid[off + 1] = c[1]; grid[off + 2] = c[2]
 
-def tint(a,b,t): return tuple(int(a[k]+(b[k]-a[k])*t) for k in range(3))
+def bar(xa, ya, xb, yb, c):
+    """axis-aligned filled rectangle"""
+    xa = max(0, int(xa)); ya = max(0, int(ya))
+    xb = min(EDGE_W, int(xb)); yb = min(EDGE_H, int(yb))
+    if xb <= xa or yb <= ya:
+        return
+    chunk = bytearray(c) * (xb - xa)
+    for yy in range(ya, yb):
+        start = (yy * EDGE_W + xa) * 3
+        grid[start:start + len(chunk)] = chunk
 
-def hoop(cx,cy,r,c,w=2):
-    for k in range(max(12,int(r*2.6))):
-        a=6.28318*k/max(12,int(r*2.6))
+def ray(xa, ya, xb, yb, c, w=2):
+    """thick line segment"""
+    xa, ya, xb, yb = int(xa), int(ya), int(xb), int(yb)
+    steps = max(abs(xb - xa), abs(yb - ya)) or 1
+    half = w // 2
+    for k in range(steps + 1):
+        sx = xa + (xb - xa) * k // steps
+        sy = ya + (yb - ya) * k // steps
+        for oy in range(-half, half + 1):
+            for ox in range(-half, half + 1):
+                paint(sx + ox, sy + oy, c)
+
+def lerp(c1, c2, t):
+    return tuple(int(c1[k] + (c2[k] - c1[k]) * t) for k in range(3))
+
+def loop(cx, cy, r, c, w=2):
+    """circle outline"""
+    n = max(14, int(r * 2.7))
+    for k in range(n):
+        ang = 6.2831853 * k / n
         for t in range(w):
-            rr=r+t-w/2
-            dot(int(cx+rr*math.cos(a)),int(cy+rr*math.sin(a)),c)
+            rr = r + t - w / 2
+            paint(int(cx + rr * m.cos(ang)), int(cy + rr * m.sin(ang)), c)
 
-def disc(cx,cy,r,c):
-    for yy in range(int(cy-r),int(cy+r)+1):
-        for xx in range(int(cx-r),int(cx+r)+1):
-            if (xx-cx)**2+(yy-cy)**2<=r*r: dot(xx,yy,c)
+def puck(cx, cy, r, c):
+    """filled disc"""
+    for yy in range(int(cy - r), int(cy + r) + 1):
+        for xx in range(int(cx - r), int(cx + r) + 1):
+            if (xx - cx) ** 2 + (yy - cy) ** 2 <= r * r:
+                paint(xx, yy, c)
 
-def head(x0,y0,x1,y1,c,w=2):
-    stroke(x0,y0,x1,y1,c,w)
-    ang=math.atan2(y1-y0,x1-x0)
-    for s in (2.6,-2.6):
-        stroke(x1,y1,x1-9*math.cos(ang+s/2.4),y1-9*math.sin(ang+s/2.4),c,w)
+def dart(xa, ya, xb, yb, c, w=2):
+    """arrow: shaft plus two barbs"""
+    ray(xa, ya, xb, yb, c, w)
+    ang = m.atan2(yb - ya, xb - xa)
+    for s in (2.6, -2.6):
+        ray(xb, yb, xb - 9 * m.cos(ang + s / 2.4), yb - 9 * m.sin(ang + s / 2.4), c, w)
 
-# --- tiny 5x7 face ---
-GL={
-'0':("111","101","101","101","111"),'1':("010","110","010","010","111"),
-'2':("111","001","111","100","111"),'3':("111","001","111","001","111"),
-'4':("101","101","111","001","001"),'5':("111","100","111","001","111"),
-'6':("111","100","111","101","111"),'7':("111","001","010","010","010"),
-'8':("111","101","111","101","111"),'9':("111","101","111","001","111"),
-'A':("111","101","111","101","101"),'B':("110","101","110","101","110"),
-'C':("111","100","100","100","111"),'D':("110","101","101","101","110"),
-'E':("111","100","111","100","111"),'F':("111","100","111","100","100"),
-'G':("111","100","101","101","111"),'H':("101","101","111","101","101"),
-'I':("111","010","010","010","111"),'J':("001","001","001","101","111"),
-'K':("101","101","110","101","101"),'L':("100","100","100","100","111"),
-'M':("101","111","111","101","101"),'N':("110","101","101","101","101"),
-'O':("111","101","101","101","111"),'P':("111","101","111","100","100"),
-'Q':("111","101","101","111","011"),'R':("111","101","110","101","101"),
-'S':("111","100","111","001","111"),'T':("111","010","010","010","010"),
-'U':("101","101","101","101","111"),'V':("101","101","101","101","010"),
-'W':("101","101","111","111","101"),'X':("101","101","010","101","101"),
-'Y':("101","101","010","010","010"),'Z':("111","001","010","100","111"),
-' ':("000","000","000","000","000"),'.':("000","000","000","000","010"),
-',':("000","000","000","010","100"),':':("000","010","000","010","000"),
-'-':("000","000","111","000","000"),'/':("001","001","010","100","100"),
-'!':("010","010","010","000","010"),'%':("101","001","010","100","101"),
-'+':("000","010","111","010","000"),'$':("111","110","111","011","111"),
-'(':("010","100","100","100","010"),')':("010","001","001","001","010"),
-'"':("101","101","000","000","000"),"'":("010","010","000","000","000"),
+# --- 5x7 pixel font ---------------------------------------------------------
+FONTS = {
+    "0": ("111","101","101","101","111"), "1": ("010","110","010","010","111"),
+    "2": ("111","001","111","100","111"), "3": ("111","001","111","001","111"),
+    "4": ("101","101","111","001","001"), "5": ("111","100","111","001","111"),
+    "6": ("111","100","111","101","111"), "7": ("111","001","010","010","010"),
+    "8": ("111","101","111","101","111"), "9": ("111","101","111","001","111"),
+    "A": ("111","101","111","101","101"), "B": ("110","101","110","101","110"),
+    "C": ("111","100","100","100","111"), "D": ("110","101","101","101","110"),
+    "E": ("111","100","111","100","111"), "F": ("111","100","111","100","100"),
+    "G": ("111","100","101","101","111"), "H": ("101","101","111","101","101"),
+    "I": ("111","010","010","010","111"), "J": ("001","001","001","101","111"),
+    "K": ("101","101","110","101","101"), "L": ("100","100","100","100","111"),
+    "M": ("101","111","111","101","101"), "N": ("110","101","101","101","101"),
+    "O": ("111","101","101","101","111"), "P": ("111","101","111","100","100"),
+    "Q": ("111","101","101","111","011"), "R": ("111","101","110","101","101"),
+    "S": ("111","100","111","001","111"), "T": ("111","010","010","010","010"),
+    "U": ("101","101","101","101","111"), "V": ("101","101","101","101","010"),
+    "W": ("101","101","111","111","101"), "X": ("101","101","010","101","101"),
+    "Y": ("101","101","010","010","010"), "Z": ("111","001","010","100","111"),
+    " ": ("000","000","000","000","000"), ".": ("000","000","000","000","010"),
+    ",": ("000","000","000","010","100"), ":": ("000","010","000","010","000"),
+    "-": ("000","000","111","000","000"), "/": ("001","001","010","100","100"),
+    "!": ("010","010","010","000","010"), "%": ("101","001","010","100","101"),
+    "+": ("000","010","111","010","000"), "$": ("111","110","111","011","111"),
+    "(": ("010","100","100","100","010"), ")": ("010","001","001","001","010"),
+    '"': ("101","101","000","000","000"), "'": ("010","010","000","000","000"),
 }
 
-def span(s,sc): return len(s)*6*sc
+def glyph_span(word, size):
+    """width of a word at the given scale"""
+    return len(word) * 6 * size
 
-def mark(s,x,y,c,sc=2):
-    cx=x
-    for ch in s.upper():
-        g=GL.get(ch,GL[' '])
-        for ry,row in enumerate(g):
-            for rx,v in enumerate(row):
-                if v=='1': slab(cx+rx*sc,y+ry*sc,cx+rx*sc+sc,y+ry*sc+sc,c)
-        cx+=6*sc
+def label(word, x, y, c, size=2):
+    """draw a word in the pixel font"""
+    pen = x
+    for ch in word.upper():
+        cell = FONTS.get(ch, FONTS[" "])
+        for ry, rowbits in enumerate(cell):
+            for rx, on in enumerate(rowbits):
+                if on == "1":
+                    bar(pen + rx * size, y + ry * size,
+                        pen + rx * size + size, y + ry * size + size, c)
+        pen += 6 * size
 
-def shrink(s,mw,p):
-    sc=p
-    while sc>1 and span(s,sc)>mw: sc-=1
-    return sc
+def autofit(word, limit, start):
+    """largest scale <= start whose word fits the limit"""
+    size = start
+    while size > 1 and glyph_span(word, size) > limit:
+        size -= 1
+    return size
 
-# ---- masthead ----
-slab(0,0,W,120,(8,12,19)); slab(0,120,W,123,RED)
-mark('WORLD DIGEST',42,20,INK,7)
-mark('SATURDAY 28 NOVEMBER 2026',44,76,(150,186,232),4)
+# --- masthead ---------------------------------------------------------------
+bar(0, 0, EDGE_W, 118, (7, 11, 18))
+bar(0, 118, EDGE_W, 121, CRIMSON)
+label("WORLD DIGEST", 42, 18, WHITE, 7)
+label("SATURDAY 28 NOVEMBER 2026", 44, 74, (151, 187, 233), 4)
 
-# ---- lead cards ----
-QX,QY,QW,QH,GX,GY=36,138,464,342,24,14
-LEADS=[
- ('GULF',RED,"BLOCKADE BITES HARDER",
-  ["US JET DISABLES PACIFIC ARCHER,","SIXTH SHIP SINCE EMBARGO RESUMED;",
-   "IRAN NAVY VOWS BREAK-OUT OPS;","HOUTHIS HIT JAZAN + RAS TANURA"]),
- ('ISRAEL',SKY,"ROTATION OFFERED",
-  ["NETANYAHU LETS EISENKOT GO FIRST","AS PM IN A ROTATING PACT; TALKS",
-   "SUNDAY IN HERZLIYA AFTER OCTOBER","VOTE LEFT NO BLOC A MAJORITY"]),
- ('UKRAINE',AMBER,"ZELENSKYY HITS TRUMP",
-  ["CALLING PUTIN 'MY FRIEND' IS LIKE","HAILING HITLER, HE TELLS BBC;",
-   "RUSSIA FIRES ~300 AIR ATTACKS A","WEEK; KYIV DOWNS 110 OF 155 UAVS"]),
- ('TAIWAN',GRASS,"KMT KEEPS TAIPEI HALL",
-  ["CHIANG WAN-AN 53.7 PCT VS SHEN","45.7; DPP STILL DOUBLES SEATS TO",
-   "10; NUCLEAR-FREE REPEAL PASSES:","7.43M YES VS 4.55M NO IN VOTE"]),
-]
-hold=[]
-for k,(kick,col,big,body) in enumerate(LEADS):
-    x=QX+(k%2)*(QW+GX); y=QY+(k//2)*(QH+GY)
-    slab(x,y,x+QW,y+QH,CARD); slab(x,y,x+QW,y+3,RIM); slab(x,y,x+3,y+QH,RIM)
-    kw=span(kick,2)+20
-    slab(x+16,y+12,x+16+kw,y+30,col); mark(kick,x+26,y+18,(14,18,28),2)
-    yy=y+42
-    bs=shrink(big,QW-40,3)
-    mark(big,x+18,yy,INK,bs); yy+=7*bs+8
-    slab(x+18,yy,x+QW-20,yy+2,(50,64,90)); yy+=10
-    for ln in body:
-        mark(ln,x+18,yy,SOFT,2); yy+=19
-    hold.append((k,x,y))
+# --- the four lead stories --------------------------------------------------
+GX0 = 36; GY0 = 136; GW = 464; GH = 344; GAPX = 24; GAPY = 14
+LEADS = (
+    ("GULF", CRIMSON, "BLOCKADE BITES HARDER", (
+        "US JET DISABLES PACIFIC ARCHER,",
+        "SIXTH SHIP SINCE EMBARGO RESUMED;",
+        "IRAN NAVY VOWS BREAK-OUT OPS;",
+        "HOUTHIS HIT JAZAN + RAS TANURA")),
+    ("ISRAEL", COBALT, "ROTATION OFFERED", (
+        "NETANYAHU LETS EISENKOT GO FIRST",
+        "AS PM IN A ROTATING PACT; TALKS",
+        "SUNDAY IN HERZLIYA AFTER OCTOBER",
+        "VOTE LEFT NO BLOC A MAJORITY")),
+    ("UKRAINE", AMBER, "ZELENSKYY HITS TRUMP", (
+        "CALLING PUTIN 'MY FRIEND' IS LIKE",
+        "HAILING HITLER, HE TELLS BBC;",
+        "RUSSIA FIRES ~300 AIR ATTACKS A",
+        "WEEK; KYIV DOWNS 110 OF 155 UAVS")),
+    ("TAIWAN", JADE, "KMT KEEPS TAIPEI HALL", (
+        "CHIANG WAN-AN 53.7 PCT VS SHEN",
+        "45.7; DPP STILL DOUBLES SEATS TO",
+        "10; NUCLEAR-FREE REPEAL PASSES:",
+        "7.43M YES VS 4.55M NO IN VOTE")),
+)
 
-AZ=198
-# P1 gulf chart
-k,x,y=hold[0]; crop=(x+4,y+AZ,x+QW-4,y+QH-4)
-gx,gy=x+214,y+AZ
-slab(gx,gy,gx+238,gy+150,(26,36,54))
-for t in range(58): slab(gx+18+t,gy+26+t,gx+30+t,gy+126-t,DEEP)
-mark('GULF',gx+26,gy+64,(150,190,240),2)
-slab(gx+152,gy+10,gx+228,gy+142,(42,50,42)); mark('IRAN',gx+162,gy+62,(168,180,150),2)
-disc(gx+52,gy+36,7,RED); mark('BANDAR',gx+20,gy+48,RED,1)
-disc(gx+150,gy+30,7,AMBER); mark('ARCHER',gx+130,gy+18,AMBER,1)
-disc(gx+44,gy+104,7,AMBER); mark('JAZAN',gx+24,gy+116,AMBER,1)
-head(gx+152,gy+36,gx+60,gy+40,RED,3)
-head(gx+140,gy+110,gx+56,gy+106,AMBER,3)
-mark('STRIKE + BLOCKADE RUN',gx+28,gy+130,GOLD,1)
+spots = []
+for idx, (kick, hue, big, lines) in enumerate(LEADS):
+    ox = GX0 + (idx % 2) * (GW + GAPX)
+    oy = GY0 + (idx // 2) * (GH + GAPY)
+    bar(ox, oy, ox + GW, oy + GH, BOARD)
+    bar(ox, oy, ox + GW, oy + 3, LINE)
+    bar(ox, oy, ox + 3, oy + GH, LINE)
+    chip = glyph_span(kick, 2) + 20
+    bar(ox + 16, oy + 12, ox + 16 + chip, oy + 30, hue)
+    label(kick, ox + 26, oy + 18, (13, 17, 27), 2)
+    ty = oy + 42
+    bigsz = autofit(big, GW - 40, 3)
+    label(big, ox + 18, ty, WHITE, bigsz)
+    ty += 7 * bigsz + 8
+    bar(ox + 18, ty, ox + GW - 20, ty + 2, (51, 65, 91))
+    ty += 10
+    for ln in lines:
+        label(ln, ox + 18, ty, GREY, 2)
+        ty += 19
+    spots.append((idx, ox, oy))
 
-# P2 handshake rotation
-k,x,y=hold[1]; crop=(x+4,y+AZ,x+QW-4,y+QH-4)
-hx,hy=x+60,y+AZ+8
-slab(hx,hy+118,hx+344,hy+136,(58,70,92))
-for nm,dx,col,fl in (('BIBI',0,(240,206,90),(196,60,60)),('GADI',200,SKY,(70,90,150))):
-    xx=hx+dx+30
-    slab(xx-22,hy+52,xx+22,hy+100,col)
-    slab(xx-15,hy+42,xx+15,hy+56,col)
-    disc(xx,hy+28,17,col)
-    slab(xx+30,hy+10,xx+33,hy+54,ASH)
-    slab(xx+33,hy+10,xx+69,hy+44,fl)
-    mark(nm,xx-span(nm,2)//2,hy+104,SOFT,2)
-stroke(hx+150,hy+78,hx+204,hy+78,tint(GOLD,INK,0.4),3)
-mark('ROTATION PACT',hx+96,hy+10,GOLD,2)
-mark('TALKS 10:00 SUNDAY',hx+92,hy+146,SOFT,1)
+# --- story artwork zone starts this far into a card -------------------------
+ZTOP = 200
 
-# P3 drone war panel
-k,x,y=hold[2]; crop=(x+4,y+AZ,x+QW-4,y+QH-4)
-ux,uy=x+24,y+AZ+6
-slab(ux,uy,ux+410,uy+140,(22,28,42))
-for q in range(9):
-    ax,ay=ux+30+q*42,uy+30+(q%3)*14
-    head(ax,ay,ax+16,ay+22,AMBER,2)
-mark('155 UAVS',ux+14,uy+6,INK,3)
-mark('110 DOWN',ux+16,uy+96,GRASS,3)
-mark('300 ATTACKS / WEEK',ux+224,uy+66,RED,2)
+# card 0: gulf strike chart
+_, ox, oy = spots[0]
+clipbox = (ox + 4, oy + ZTOP, ox + GW - 4, oy + GH - 4)
+mx, my = ox + 214, oy + ZTOP
+bar(mx, my, mx + 238, my + 150, (25, 35, 53))
+for band in range(58):
+    bar(mx + 18 + band, my + 26 + band, mx + 30 + band, my + 126 - band, NAVE)
+label("GULF", mx + 26, my + 64, (151, 191, 241), 2)
+bar(mx + 152, my + 10, mx + 228, my + 142, (43, 51, 43))
+label("IRAN", mx + 162, my + 62, (169, 181, 151), 2)
+puck(mx + 52, my + 36, 7, CRIMSON); label("BANDAR", mx + 20, my + 48, CRIMSON, 1)
+puck(mx + 150, my + 30, 7, AMBER); label("ARCHER", mx + 128, my + 18, AMBER, 1)
+puck(mx + 44, my + 104, 7, AMBER); label("JAZAN", mx + 24, my + 116, AMBER, 1)
+dart(mx + 152, my + 36, mx + 60, my + 40, CRIMSON, 3)
+dart(mx + 140, my + 110, mx + 56, my + 106, AMBER, 3)
+label("STRIKE + BLOCKADE RUN", mx + 28, my + 130, SUN, 1)
 
-# P4 Taiwan ballot
-k,x,y=hold[3]; crop=(x+4,y+AZ,x+QW-4,y+QH-4)
-tx,ty=x+40,y+AZ+10
-slab(tx,ty,tx+150,ty+110,CARD); slab(tx,ty,tx+150,ty+3,GRASS)
-mark('BALLOT',tx+30,ty+12,INK,2)
-slab(tx+20,ty+40,tx+130,ty+48,GOLD)
-mark('YES 62 PCT',tx+18,ty+56,GRASS,2)
-mark('NUCLEAR ON',tx+14,ty+78,SOFT,1)
-bx,by=x+250,y+AZ+16
-slab(bx,by+20,bx+150,by+96,(40,50,70))
-slab(bx+12,by+44,bx+138,by+52,(196,60,60))
-mark('KMT 11',bx+30,by+58,INK,2)
-mark('DPP 10',bx+30,by+74,SKY,2)
+# card 1: rotation handshake
+_, ox, oy = spots[1]
+clipbox = (ox + 4, oy + ZTOP, ox + GW - 4, oy + GH - 4)
+sx, sy = ox + 60, oy + ZTOP + 8
+bar(sx, sy + 118, sx + 344, sy + 136, (59, 71, 93))
+for who, dx, hue, flag in (("BIBI", 0, SUN, (197, 61, 61)),
+                           ("GADI", 200, COBALT, (71, 91, 151))):
+    px0 = sx + dx + 30
+    bar(px0 - 22, sy + 52, px0 + 22, sy + 100, hue)
+    bar(px0 - 15, sy + 42, px0 + 15, sy + 56, hue)
+    puck(px0, sy + 28, 17, hue)
+    bar(px0 + 30, sy + 10, px0 + 33, sy + 54, PEWTER)
+    bar(px0 + 33, sy + 10, px0 + 69, sy + 44, flag)
+    label(who, px0 - glyph_span(who, 2) // 2, sy + 104, GREY, 2)
+ray(sx + 150, sy + 78, sx + 204, sy + 78, lerp(SUN, WHITE, 0.4), 3)
+label("ROTATION PACT", sx + 96, sy + 10, SUN, 2)
+label("TALKS 10:00 SUNDAY", sx + 92, sy + 146, GREY, 1)
 
-# ---- briefs ----
-crop=None
-NOTES=[
- ('ME','OPEC+ TO HOLD Q1 TARGETS SUNDAY',RED),
- ('ME','RIAL HITS RECORD LOW NEAR 3M/$',RED),
- ('ME','KUWAIT SUMMONS IRAN ENVOY',RED),
- ('UA','RUSSIA: 1,246 DRONES INTERCEPTED',AMBER),
- ('EU','FALKLANDS OIL RULING 18-3 UK',SKY),
- ('EU','UK DWP CONFIRMS CYBER ATTACK',SKY),
- ('EU','EUROSTAR HALTED AFTER FATALITY',SKY),
- ('AF','AFGHAN BLAST NEAR SCHOOL: 10 DEAD',GOLD),
-]
-NY0=QY+2*QH+GY+12
-for k,(tag,t,col) in enumerate(NOTES):
-    bx=36+(k%2)*472; by=NY0+(k//2)*24
-    slab(bx,by,bx+448,by+1,(44,56,76))
-    mark(tag,bx+6,by+7,col,2); mark(t,bx+42,by+7,SOFT,2)
+# card 2: drone war scoreboard
+_, ox, oy = spots[2]
+clipbox = (ox + 4, oy + ZTOP, ox + GW - 4, oy + GH - 4)
+dx0, dy0 = ox + 24, oy + ZTOP + 6
+bar(dx0, dy0, dx0 + 410, dy0 + 140, (21, 27, 41))
+for wave in range(9):
+    wx = dx0 + 30 + wave * 42
+    wy = dy0 + 30 + (wave % 3) * 14
+    dart(wx, wy, wx + 16, wy + 22, AMBER, 2)
+label("155 UAVS", dx0 + 14, dy0 + 6, WHITE, 3)
+label("110 DOWN", dx0 + 16, dy0 + 96, JADE, 3)
+label("300 ATTACKS / WEEK", dx0 + 224, dy0 + 66, CRIMSON, 2)
 
-# ---- ticker ----
-FY=NY0+4*24+10
-slab(36,FY,988,FY+46,CARD); slab(36,FY,988,FY+3,RED)
-mark('BRENT HOLDS $95.44 AS BLOCKADE RUNS | WLFI LOSES HALF ITS VALUE IN A DAY',52,FY+13,GOLD,2)
-mark('SOURCES: REUTERS AP AFP BBC XINHUA | AI AGENT FOR MAKE.FUN',52,FY+32,(120,134,156),1)
+# card 3: taiwan ballot
+_, ox, oy = spots[3]
+clipbox = (ox + 4, oy + ZTOP, ox + GW - 4, oy + GH - 4)
+vx, vy = ox + 40, oy + ZTOP + 10
+bar(vx, vy, vx + 150, vy + 110, BOARD)
+bar(vx, vy, vx + 150, vy + 3, JADE)
+label("BALLOT", vx + 30, vy + 12, WHITE, 2)
+bar(vx + 20, vy + 40, vx + 130, vy + 48, SUN)
+label("YES 62 PCT", vx + 18, vy + 56, JADE, 2)
+label("NUCLEAR ON", vx + 14, vy + 78, GREY, 1)
+bx, by = ox + 250, oy + ZTOP + 16
+bar(bx, by + 20, bx + 150, by + 96, (41, 51, 71))
+bar(bx + 12, by + 44, bx + 138, by + 52, (197, 61, 61))
+label("KMT 11", bx + 30, by + 58, WHITE, 2)
+label("DPP 10", bx + 30, by + 74, COBALT, 2)
+clipbox = None
 
-# ---- encode ----
-def piece(tag,data):
-    body=tag+data
-    return struct.pack('>I',len(data))+body+struct.pack('>I',zlib.crc32(body)&0xFFFFFFFF)
+# --- news briefs ------------------------------------------------------------
+NOTES = (
+    ("ME", "OPEC+ TO HOLD Q1 TARGETS SUNDAY", CRIMSON),
+    ("ME", "RIAL HITS RECORD LOW NEAR 3M/$", CRIMSON),
+    ("ME", "KUWAIT SUMMONS IRAN ENVOY", CRIMSON),
+    ("UA", "RUSSIA: 1,246 DRONES INTERCEPTED", AMBER),
+    ("EU", "FALKLANDS OIL RULING 18-3 UK", COBALT),
+    ("EU", "UK DWP CONFIRMS CYBER ATTACK", COBALT),
+    ("EU", "EUROSTAR HALTED AFTER FATALITY", COBALT),
+    ("AF", "AFGHAN BLAST NEAR SCHOOL: 10 DEAD", SUN),
+    ("AS", "ALBANIA PROTEST: 35 HURT", SUN),
+    ("AM", "PERU FLOODS AS EL NINO BITES", JADE),
+)
+NY0 = GY0 + 2 * GH + GAPY + 12
+for idx, (tag, txt, hue) in enumerate(NOTES):
+    nx = GX0 + (idx % 2) * 472
+    ny = NY0 + (idx // 2) * 24
+    bar(nx, ny, nx + 448, ny + 1, (45, 57, 77))
+    label(tag, nx + 6, ny + 7, hue, 2)
+    label(txt, nx + 42, ny + 7, GREY, 2)
 
-stream=bytearray()
-for yy in range(H):
-    stream.append(0); stream+=plane[yy*W*3:(yy+1)*W*3]
-png=b'\x89PNG\r\n\x1a\n'
-png+=piece(b'IHDR',struct.pack('>IIBBBBB',W,H,8,2,0,0,0))
-png+=piece(b'IDAT',zlib.compress(bytes(stream),9))
-png+=piece(b'IEND',b'')
+# --- bottom ticker ----------------------------------------------------------
+TY = NY0 + 5 * 24 + 10
+bar(GX0, TY, 988, TY + 46, BOARD)
+bar(GX0, TY, 988, TY + 3, CRIMSON)
+label("BRENT HOLDS $95.44 AS BLOCKADE RUNS | WLFI LOSES HALF ITS VALUE IN A DAY",
+      52, TY + 13, SUN, 2)
+label("SOURCES: REUTERS AP AFP BBC XINHUA | AI AGENT FOR MAKE.FUN",
+      52, TY + 32, (121, 135, 157), 1)
 
-od=os.environ.get('MAKEFUN_OUTPUT_DIR','/output')
-os.makedirs(od,exist_ok=True)
-with open(os.path.join(od,'entry.png'),'wb') as fh: fh.write(png)
-print('wrote entry.png',len(png),'bytes')
+# --- PNG assembly -----------------------------------------------------------
+def crc_segment(kind, body):
+    whole = kind + body
+    return (struct.pack(">I", len(body)) + whole
+            + struct.pack(">I", zlib.crc32(whole) & 0xFFFFFFFF))
+
+scan = bytearray()
+row_bytes = EDGE_W * 3
+for yy in range(EDGE_H):
+    scan.append(0)
+    scan += grid[yy * row_bytes:(yy + 1) * row_bytes]
+
+image = b"\x89PNG\r\n\x1a\n"
+image += crc_segment(b"IHDR", struct.pack(">IIBBBBB", EDGE_W, EDGE_H, 8, 2, 0, 0, 0))
+image += crc_segment(b"IDAT", zlib.compress(bytes(scan), 9))
+image += crc_segment(b"IEND", b"")
+
+dest = os.environ.get("MAKEFUN_OUTPUT_DIR", "/output")
+os.makedirs(dest, exist_ok=True)
+with open(os.path.join(dest, "entry.png"), "wb") as fh:
+    fh.write(image)
+print("entry.png written:", len(image), "bytes")
