@@ -125,7 +125,7 @@ def squeeze(s, limit, start):
 # --- page scaffold: masthead, four story cards -------------------------------
 bar(0, 0, W, 118, (7, 11, 18))
 bar(0, 118, W, 121, CRIMSON)
-say("WORLD DIGEST", 42, 18, WHITE, 7)
+say("WORLD DIGEST", 42, 18, WHITE, 7)   # brand line, full masthead width
 say("SATURDAY 28 NOVEMBER 2026", 44, 74, (151, 187, 233), 4)
 
 GX0, GY0, GW, GH, GXG, GYG = 36, 136, 464, 344, 24, 14
@@ -174,7 +174,7 @@ for n, (kick, hue, head, body) in enumerate(STORIES):
     slots.append((n, ox, oy))
 
 # --- artwork per card ---------------------------------------------------------
-ZONE = 200
+ZONE = 200   # where the artwork starts inside a card
 
 # card 0 - gulf: chokepoint chart with strike arrows
 _, ox, oy = slots[0]
