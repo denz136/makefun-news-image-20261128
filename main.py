@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""News digest rasteriser - Saturday 28 November 2026.
+"""News digest rasteriser - Saturday 28 November 2026 (rev C).
 
 Reads nothing, draws everything, writes /output/entry.png. Standard library only.
 """
