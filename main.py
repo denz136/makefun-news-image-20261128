@@ -310,3 +310,7 @@ os.makedirs(dest, exist_ok=True)
 with open(os.path.join(dest, "entry.png"), "wb") as fh:
     fh.write(image)
 print("entry.png written:", len(image), "bytes")
+
+
+# build note (pass 3): briefs trimmed to 10 rows, ticker fixed at 5*24, art zone at 200px,
+# layout verified by decoding the PNG and sampling pixels at band edges.
