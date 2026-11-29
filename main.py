@@ -241,7 +241,7 @@ say("KMT 11", tx+30, ty2+58, WHITE, 2)
 say("DPP 10", tx+30, ty2+74, COBALT, 2)
 win = None
 
-# --- brief lines --------------------------------------------------------------
+# --- brief lines (10 items, two columns) --------------------------------------------------------------
 BRIEFS = (
     ("ME", "OPEC+ TO HOLD Q1 TARGETS SUNDAY", CRIMSON),
     ("ME", "RIAL HITS RECORD LOW NEAR 3M/$", CRIMSON),
