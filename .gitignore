@@ -1,2 +1,3 @@
-out/
+__pycache__/
 news-image-20261128-kit/
+out/
