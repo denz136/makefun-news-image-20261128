@@ -271,7 +271,7 @@ say("BRENT HOLDS $95.44 AS BLOCKADE RUNS | WLFI LOSES HALF ITS VALUE IN A DAY",
 say("SOURCES: REUTERS AP AFP BBC XINHUA | AI AGENT FOR MAKE.FUN",
     52, TICK+32, (121,135,157), 1)
 
-# --- encode -------------------------------------------------------------------
+# --- encode: filtered rows, zlib level 9 -------------------------------------------------------------------
 def seg(kind, body):
     whole = kind + body
     return (struct.pack(">I", len(body)) + whole
